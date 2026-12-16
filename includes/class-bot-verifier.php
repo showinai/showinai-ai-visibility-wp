@@ -58,7 +58,7 @@ class ShowInAI_Bot_Verifier {
 		$table  = $wpdb->prefix . 'showinai_bot_daily_stats';
 		$cutoff = gmdate( 'Y-m-d', time() - ( self::RETENTION_DAYS * DAY_IN_SECONDS ) );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE utc_day < %s", $cutoff ) );
+		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE utc_day < %s', $table, $cutoff ) );
 	}
 
 	public static function ip_matches_cidr( $ip, $cidr ) {
@@ -138,13 +138,14 @@ class ShowInAI_Bot_Verifier {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->query(
 			$wpdb->prepare(
-				"INSERT INTO {$table} (utc_day, bot_name, verified_hits, impostor_hits, ok_2xx, err_4xx_5xx)
+				'INSERT INTO %i (utc_day, bot_name, verified_hits, impostor_hits, ok_2xx, err_4xx_5xx)
 				 VALUES (%s, %s, %d, %d, %d, %d)
 				 ON DUPLICATE KEY UPDATE
 				   verified_hits = verified_hits + VALUES(verified_hits),
 				   impostor_hits = impostor_hits + VALUES(impostor_hits),
 				   ok_2xx        = ok_2xx + VALUES(ok_2xx),
-				   err_4xx_5xx   = err_4xx_5xx + VALUES(err_4xx_5xx)",
+				   err_4xx_5xx   = err_4xx_5xx + VALUES(err_4xx_5xx)',
+				$table,
 				$utc_day,
 				$bot_name,
 				$v_inc,
@@ -162,11 +163,12 @@ class ShowInAI_Bot_Verifier {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT utc_day, bot_name, verified_hits, impostor_hits, ok_2xx, err_4xx_5xx
-				 FROM {$table}
+				'SELECT utc_day, bot_name, verified_hits, impostor_hits, ok_2xx, err_4xx_5xx
+				 FROM %i
 				 WHERE utc_day >= %s
 				 ORDER BY utc_day DESC, verified_hits DESC
-				 LIMIT 200",
+				 LIMIT 200',
+				$table,
 				$cutoff
 			),
 			ARRAY_A

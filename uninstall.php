@@ -32,4 +32,4 @@ foreach ( $showinai_options as $opt_name ) {
 
 $table_name = $wpdb->prefix . 'showinai_bot_daily_stats';
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange
-$wpdb->query( "DROP TABLE IF EXISTS {$table_name}" );
+$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $table_name ) );
