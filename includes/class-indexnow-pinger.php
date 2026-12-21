@@ -1,6 +1,7 @@
 <?php
 /**
- * Deterministic IndexNow pinger with local 32-hex key hosting, rotation, and 6-hour per-URL cooldown.
+ * Deterministic IndexNow pinger with local 32-hex key hosting, rotation, scheduled blocking delivery,
+ * and 6-hour per-URL cooldown recorded strictly after an accepted 2xx response.
  * Opt-in only: sends requests to api.indexnow.org solely when explicitly enabled by the site administrator.
  */
 
@@ -10,13 +11,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class ShowInAI_IndexNow_Pinger {
 
-	const COOLDOWN_SECONDS = 21600; // 6 hours.
+	const COOLDOWN_SECONDS          = 21600; // 6 hours.
+	const CRON_HOOK                 = 'showinai_wp_indexnow_ping';
+	const TRACKED_TRANSIENTS_OPTION = 'showinai_wp_indexnow_transients';
+	const MAX_TRACKED_TRANSIENTS    = 500;
 
 	public static function init() {
 		add_action( 'init', array( __CLASS__, 'register_rewrite_rules' ) );
 		add_filter( 'query_vars', array( __CLASS__, 'register_query_vars' ) );
 		add_action( 'template_redirect', array( __CLASS__, 'maybe_serve_key_file' ), 1 );
 		add_action( 'transition_post_status', array( __CLASS__, 'on_post_published' ), 10, 3 );
+		add_action( self::CRON_HOOK, array( __CLASS__, 'execute_scheduled_ping' ), 10, 1 );
 	}
 
 	public static function ensure_key_exists() {
@@ -47,23 +52,66 @@ class ShowInAI_IndexNow_Pinger {
 	}
 
 	public static function maybe_serve_key_file() {
-		$key      = self::ensure_key_exists();
-		$req_path = isset( $_SERVER['REQUEST_URI'] )
+		if ( '1' !== (string) get_option( 'showinai_wp_indexnow_enabled', '0' ) ) {
+			return;
+		}
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : 'GET';
+		if ( ! in_array( $method, array( 'GET', 'HEAD' ), true ) ) {
+			return;
+		}
+		$key           = self::ensure_key_exists();
+		$req_path      = isset( $_SERVER['REQUEST_URI'] )
 			? (string) wp_parse_url( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ), PHP_URL_PATH )
 			: '';
-		$is_key   = ( '1' === (string) get_query_var( 'showinai_indexnow_key' ) ) || ( '/' . $key . '.txt' === $req_path );
-		if ( ! $is_key ) {
+		$expected_path = (string) wp_parse_url( home_url( '/' . $key . '.txt' ), PHP_URL_PATH );
+		if ( '' === $expected_path ) {
+			$expected_path = '/' . $key . '.txt';
+		}
+		if ( $req_path !== $expected_path ) {
 			return;
 		}
 		status_header( 200 );
 		header( 'Content-Type: text/plain; charset=utf-8' );
-		header( 'Cache-Control: public, max-age=86400' );
-		echo esc_html( $key );
+		header( 'Cache-Control: no-cache, must-revalidate' );
+		if ( 'HEAD' !== $method ) {
+			echo esc_html( $key );
+		}
 		exit;
+	}
+
+	public static function cooldown_transient_key( $url ) {
+		return 'showinai_inow_' . md5( (string) $url );
+	}
+
+	private static function record_tracked_transient( $transient_key ) {
+		$now     = time();
+		$raw     = get_option( self::TRACKED_TRANSIENTS_OPTION, array() );
+		$tracked = array();
+		if ( is_array( $raw ) ) {
+			foreach ( $raw as $k => $expires_at ) {
+				if (
+					is_string( $k ) &&
+					1 === preg_match( '/^showinai_(?:inow|indexnow)_[a-f0-9]{32}$/', $k ) &&
+					is_numeric( $expires_at ) &&
+					(int) $expires_at > $now
+				) {
+					$tracked[ $k ] = (int) $expires_at;
+				}
+			}
+		}
+		$tracked[ $transient_key ] = $now + self::COOLDOWN_SECONDS;
+		if ( count( $tracked ) > self::MAX_TRACKED_TRANSIENTS ) {
+			asort( $tracked, SORT_NUMERIC );
+			$tracked = array_slice( $tracked, -self::MAX_TRACKED_TRANSIENTS, null, true );
+		}
+		update_option( self::TRACKED_TRANSIENTS_OPTION, $tracked, false );
 	}
 
 	public static function on_post_published( $new_status, $old_status, $post ) {
 		if ( '1' !== (string) get_option( 'showinai_wp_indexnow_enabled', '0' ) ) {
+			return;
+		}
+		if ( ! ShowInAI_LLMsTxt_Builder::is_site_public() ) {
 			return;
 		}
 		if ( 'publish' !== $new_status || ! ( $post instanceof WP_Post ) ) {
@@ -72,32 +120,68 @@ class ShowInAI_IndexNow_Pinger {
 		if ( ! in_array( $post->post_type, array( 'post', 'page' ), true ) ) {
 			return;
 		}
+		if ( ! empty( $post->post_password ) ) {
+			return;
+		}
 		if ( ShowInAI_LLMsTxt_Builder::is_post_noindex( $post->ID ) ) {
 			return;
 		}
 
 		$url = get_permalink( $post->ID );
-		if ( ! $url ) {
+		if ( ! is_string( $url ) || '' === $url ) {
 			return;
 		}
 
-		$transient_key = 'showinai_inow_' . md5( $url );
+		$transient_key = self::cooldown_transient_key( $url );
 		if ( get_transient( $transient_key ) ) {
 			return;
 		}
-		set_transient( $transient_key, 1, self::COOLDOWN_SECONDS );
 
-		$key      = self::ensure_key_exists();
-		$host     = wp_parse_url( home_url( '/' ), PHP_URL_HOST );
-		$key_loc  = home_url( '/' . $key . '.txt' );
+		// Schedule a single background cron event so the blocking ping checks HTTP status
+		// before setting the 6-hour cooldown (never lock out retries on failed deliveries).
+		if ( function_exists( 'wp_next_scheduled' ) && function_exists( 'wp_schedule_single_event' ) ) {
+			if ( ! wp_next_scheduled( self::CRON_HOOK, array( $url ) ) ) {
+				wp_schedule_single_event( time(), self::CRON_HOOK, array( $url ) );
+			}
+			return;
+		}
 
-		wp_remote_post(
+		self::execute_scheduled_ping( $url );
+	}
+
+	public static function execute_scheduled_ping( $url ) {
+		if ( '1' !== (string) get_option( 'showinai_wp_indexnow_enabled', '0' ) ) {
+			return false;
+		}
+		if ( ! ShowInAI_LLMsTxt_Builder::is_site_public() ) {
+			return false;
+		}
+		if ( ! is_string( $url ) || '' === trim( $url ) ) {
+			return false;
+		}
+
+		$url_host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+		$host     = strtolower( (string) wp_parse_url( home_url( '/' ), PHP_URL_HOST ) );
+		if ( '' === $host || $url_host !== $host ) {
+			return false;
+		}
+
+		$transient_key = self::cooldown_transient_key( $url );
+		if ( get_transient( $transient_key ) ) {
+			return false;
+		}
+
+		$key     = self::ensure_key_exists();
+		$key_loc = home_url( '/' . $key . '.txt' );
+
+		$response = wp_remote_post(
 			'https://api.indexnow.org/indexnow',
 			array(
-				'timeout'  => 5,
-				'blocking' => false,
-				'headers'  => array( 'Content-Type' => 'application/json; charset=utf-8' ),
-				'body'     => wp_json_encode(
+				'timeout'     => 5,
+				'redirection' => 0,
+				'blocking'    => true,
+				'headers'     => array( 'Content-Type' => 'application/json; charset=utf-8' ),
+				'body'        => wp_json_encode(
 					array(
 						'host'        => $host,
 						'key'         => $key,
@@ -107,5 +191,18 @@ class ShowInAI_IndexNow_Pinger {
 				),
 			)
 		);
+
+		if ( is_wp_error( $response ) ) {
+			return false;
+		}
+		$status_code = (int) wp_remote_retrieve_response_code( $response );
+		if ( $status_code < 200 || $status_code >= 300 ) {
+			return false;
+		}
+
+		// Record the 6-hour cooldown strictly AFTER receiving an accepted 2xx response.
+		set_transient( $transient_key, 1, self::COOLDOWN_SECONDS );
+		self::record_tracked_transient( $transient_key );
+		return true;
 	}
 }

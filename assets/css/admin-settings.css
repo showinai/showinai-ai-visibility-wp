@@ -1,0 +1,631 @@
+body.toplevel_page_showinai-ai-visibility #wpcontent,
+body.settings_page_showinai-ai-visibility #wpcontent {
+  background: #f5f5f7;
+}
+
+.sai-wrap {
+  max-width: 920px;
+  margin: 28px 24px 56px 12px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: #1d1d1f;
+}
+
+.sai-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+  flex-wrap: wrap;
+}
+
+.sai-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sai-brand-svg {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.14));
+}
+
+.sai-topbar h1 {
+  margin: 0;
+  padding: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: #1d1d1f;
+  line-height: 1.15;
+}
+
+.sai-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 980px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.sai-badge-ok {
+  background: rgba(52, 199, 89, 0.13);
+  color: #1f7a38;
+}
+
+.sai-badge-neutral {
+  background: rgba(0, 0, 0, 0.055);
+  color: #6e6e73;
+}
+
+.sai-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Apple Segmented Control */
+.sai-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.055);
+  margin-bottom: 24px;
+}
+
+.sai-nav a {
+  padding: 7px 18px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #6e6e73;
+  text-decoration: none;
+  transition: color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sai-nav a:hover {
+  color: #1d1d1f;
+}
+
+.sai-nav a.is-active {
+  background: #ffffff;
+  color: #1d1d1f;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 1px rgba(0, 0, 0, 0.04);
+}
+
+.sai-card {
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.055);
+  border-radius: 20px;
+  padding: 24px 28px;
+  margin-bottom: 20px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.025), 0 10px 30px rgba(0, 0, 0, 0.03);
+}
+
+.sai-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.sai-card-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sai-card-head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: #1d1d1f;
+}
+
+.sai-tip {
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.sai-tip > summary {
+  list-style: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.055);
+  color: #6e6e73;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sai-tip > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sai-tip > summary:hover {
+  background: rgba(0, 113, 227, 0.12);
+  color: #0071e3;
+}
+
+.sai-tip-body {
+  position: absolute;
+  left: 0;
+  top: 26px;
+  z-index: 30;
+  width: 280px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(29, 29, 31, 0.96);
+  backdrop-filter: blur(12px);
+  color: #f5f5f7;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 400;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+}
+
+.sai-tip-body a {
+  color: #64b5ff;
+}
+
+/* Apple Hero Score Layout (zero nested boxes) */
+.sai-hero-grid {
+  display: grid;
+  grid-template-columns: 148px 1fr;
+  gap: 32px;
+  align-items: center;
+}
+
+@media (max-width: 720px) {
+  .sai-hero-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sai-gauge-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.sai-gauge-svg {
+  width: 124px;
+  height: 124px;
+}
+
+.sai-gauge-caption {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #6e6e73;
+}
+
+.sai-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  margin-bottom: 22px;
+  padding: 14px 0;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.sai-stat-tile {
+  padding: 2px 18px;
+  border-right: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.sai-stat-tile:first-child {
+  padding-left: 0;
+}
+
+.sai-stat-tile:last-child {
+  border-right: none;
+}
+
+.sai-stat-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #6e6e73;
+  margin-bottom: 4px;
+}
+
+.sai-stat-val {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: #1d1d1f;
+  line-height: 1.15;
+}
+
+.sai-connect-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sai-connect-row input[type="password"] {
+  flex: 1 1 320px;
+  max-width: 440px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  background: #f5f5f7;
+  border-radius: 10px;
+  font-size: 13.5px;
+  color: #1d1d1f;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sai-connect-row input[type="password"]:focus {
+  background: #ffffff;
+  border-color: #0071e3;
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.16);
+  outline: none;
+}
+
+/* Apple Pill Buttons */
+.sai-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 980px;
+  border: none;
+  background: #0071e3;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.sai-btn-primary:hover,
+.sai-btn-primary:focus {
+  background: #0077ed;
+  color: #ffffff;
+}
+
+.sai-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 980px;
+  border: none;
+  background: rgba(0, 0, 0, 0.055);
+  color: #1d1d1f;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.sai-btn-secondary:hover,
+.sai-btn-secondary:focus {
+  background: rgba(0, 0, 0, 0.095);
+  color: #1d1d1f;
+}
+
+.sai-btn-upgrade {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 980px;
+  border: none;
+  background: #1d1d1f;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.sai-btn-upgrade:hover,
+.sai-btn-upgrade:focus {
+  opacity: 0.86;
+  color: #ffffff;
+}
+
+.sai-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 980px;
+  border: none;
+  background: rgba(255, 59, 48, 0.1);
+  color: #d70015;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.sai-btn-danger:hover {
+  background: rgba(255, 59, 48, 0.16);
+}
+
+/* Apple Grouped Hairline Lists (zero nested card borders) */
+.sai-checklist,
+.sai-issue-list,
+.sai-setting-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.sai-setting-list {
+  margin-bottom: 20px;
+}
+
+.sai-check-row,
+.sai-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 4px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.sai-check-row:first-child,
+.sai-setting-row:first-child {
+  padding-top: 4px;
+}
+
+.sai-check-row:last-child,
+.sai-setting-row:last-child {
+  border-bottom: none;
+  padding-bottom: 4px;
+}
+
+.sai-check-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #1d1d1f;
+}
+
+.sai-check-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.sai-check-pass {
+  background: rgba(52, 199, 89, 0.14);
+  color: #1f7a38;
+}
+
+.sai-check-off {
+  background: rgba(0, 0, 0, 0.06);
+  color: #86868b;
+}
+
+.sai-issue-details {
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.sai-issue-details:last-child {
+  border-bottom: none;
+}
+
+.sai-issue-details > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 4px;
+  cursor: pointer;
+  user-select: none;
+  transition: opacity 0.15s ease;
+}
+
+.sai-issue-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sai-issue-details > summary:hover .sai-issue-title {
+  color: #0071e3;
+}
+
+.sai-issue-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sai-issue-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: #1d1d1f;
+  transition: color 0.15s ease;
+}
+
+.sai-issue-toggle {
+  font-size: 13px;
+  font-weight: 500;
+  color: #0071e3;
+  flex: 0 0 auto;
+}
+
+.sai-issue-fix {
+  padding: 0 4px 16px 68px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #6e6e73;
+}
+
+.sai-sev {
+  flex: 0 0 auto;
+  min-width: 56px;
+  text-align: center;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  background: rgba(255, 149, 0, 0.13);
+  color: #b25000;
+}
+
+.sai-sev-critical,
+.sai-sev-high {
+  background: rgba(255, 59, 48, 0.11);
+  color: #d70015;
+}
+
+.sai-setting-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sai-setting-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #1d1d1f;
+  cursor: pointer;
+}
+
+.sai-setting-label input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  accent-color: #0071e3;
+}
+
+.sai-setting-meta {
+  font-size: 13px;
+  color: #86868b;
+}
+
+.sai-setting-meta a {
+  color: #0071e3;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.sai-setting-meta a:hover {
+  text-decoration: underline;
+}
+
+.sai-setting-meta code {
+  background: #f5f5f7;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+  color: #1d1d1f;
+}
+
+.sai-actions-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sai-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.sai-table th {
+  text-align: left;
+  padding: 10px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #86868b;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+}
+
+.sai-table td {
+  padding: 12px 8px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+  color: #1d1d1f;
+}
+
+.sai-table tr:last-child td {
+  border-bottom: none;
+}
+
+.sai-empty {
+  color: #86868b;
+  text-align: center;
+  padding: 26px 12px;
+  font-size: 13.5px;
+}
+
+.sai-conn-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: #f5f5f7;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+
+.sai-conn-domain {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: #1d1d1f;
+}
+
+.sai-conn-sub {
+  font-size: 12.5px;
+  color: #6e6e73;
+  margin-top: 2px;
+}

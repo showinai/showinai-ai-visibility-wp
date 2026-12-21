@@ -9,6 +9,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class ShowInAI_LLMsTxt_Builder {
 
+	const CACHE_VERSION = 2;
+
+	private static $noindex_meta_keys = array(
+		'_yoast_wpseo_meta-robots-noindex',
+		'rank_math_robots',
+		'_aioseo_noindex',
+		'_seopress_robots_index',
+	);
+
 	public static function init() {
 		add_action( 'init', array( __CLASS__, 'register_rewrite_rules' ) );
 		add_filter( 'query_vars', array( __CLASS__, 'register_query_vars' ) );
@@ -16,6 +25,23 @@ class ShowInAI_LLMsTxt_Builder {
 		add_action( 'save_post', array( __CLASS__, 'invalidate_cache' ) );
 		add_action( 'trashed_post', array( __CLASS__, 'invalidate_cache' ) );
 		add_action( 'deleted_post', array( __CLASS__, 'invalidate_cache' ) );
+		add_action( 'update_option_blog_public', array( __CLASS__, 'invalidate_cache' ) );
+		add_action( 'added_post_meta', array( __CLASS__, 'maybe_invalidate_on_meta_change' ), 10, 4 );
+		add_action( 'updated_post_meta', array( __CLASS__, 'maybe_invalidate_on_meta_change' ), 10, 4 );
+		add_action( 'deleted_post_meta', array( __CLASS__, 'maybe_invalidate_on_meta_change' ), 10, 4 );
+	}
+
+	public static function maybe_invalidate_on_meta_change( $meta_id, $object_id, $meta_key, $meta_value = null ) {
+		if ( in_array( (string) $meta_key, self::$noindex_meta_keys, true ) ) {
+			self::invalidate_cache();
+		}
+	}
+
+	/**
+	 * Honors WordPress site-wide "Discourage search engines from indexing this site" setting.
+	 */
+	public static function is_site_public() {
+		return '0' !== (string) get_option( 'blog_public', '1' );
 	}
 
 	public static function register_rewrite_rules() {
@@ -32,10 +58,21 @@ class ShowInAI_LLMsTxt_Builder {
 	}
 
 	/**
-	 * Checks whether any major SEO plugin marks the post as noindex.
+	 * Checks whether site visibility, password protection, or any major SEO plugin excludes the post.
+	 * Never relies on cookie-dependent post_password_required().
 	 */
 	public static function is_post_noindex( $post_id ) {
-		if ( post_password_required( $post_id ) ) {
+		if ( ! self::is_site_public() ) {
+			return true;
+		}
+		$post = get_post( $post_id );
+		if ( ! $post ) {
+			return true;
+		}
+		if ( 'publish' !== $post->post_status ) {
+			return true;
+		}
+		if ( ! empty( $post->post_password ) ) {
 			return true;
 		}
 		// Yoast SEO: '1' means noindex.
@@ -59,9 +96,19 @@ class ShowInAI_LLMsTxt_Builder {
 	}
 
 	public static function generate_markdown() {
-		$cached = get_option( 'showinai_wp_llmstxt_cache', '' );
-		if ( is_string( $cached ) && '' !== $cached ) {
-			return $cached;
+		if ( ! self::is_site_public() ) {
+			self::invalidate_cache();
+			return '';
+		}
+		$cached = get_option( 'showinai_wp_llmstxt_cache', null );
+		if (
+			is_array( $cached ) &&
+			isset( $cached['v'], $cached['md'] ) &&
+			self::CACHE_VERSION === (int) $cached['v'] &&
+			is_string( $cached['md'] ) &&
+			'' !== $cached['md']
+		) {
+			return $cached['md'];
 		}
 
 		$site_name = wp_strip_all_tags( get_bloginfo( 'name' ) );
@@ -88,6 +135,7 @@ class ShowInAI_LLMsTxt_Builder {
 				array(
 					'post_type'      => $post_type,
 					'post_status'    => 'publish',
+					'has_password'   => false,
 					'posts_per_page' => 100,
 					'orderby'        => 'modified',
 					'order'          => 'DESC',
@@ -98,7 +146,7 @@ class ShowInAI_LLMsTxt_Builder {
 			$items = array();
 			if ( $query->have_posts() ) {
 				foreach ( $query->posts as $post ) {
-					if ( self::is_post_noindex( $post->ID ) ) {
+					if ( ! empty( $post->post_password ) || self::is_post_noindex( $post->ID ) ) {
 						continue;
 					}
 					$title   = wp_strip_all_tags( get_the_title( $post->ID ) );
@@ -122,19 +170,41 @@ class ShowInAI_LLMsTxt_Builder {
 		}
 
 		$markdown = implode( "\n", $lines ) . "\n";
-		update_option( 'showinai_wp_llmstxt_cache', $markdown, false );
+		update_option(
+			'showinai_wp_llmstxt_cache',
+			array(
+				'v'  => self::CACHE_VERSION,
+				'md' => $markdown,
+			),
+			false
+		);
 		return $markdown;
 	}
 
 	public static function maybe_serve_llmstxt() {
-		$req_path = isset( $_SERVER['REQUEST_URI'] )
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : 'GET';
+		if ( ! in_array( $method, array( 'GET', 'HEAD' ), true ) ) {
+			return;
+		}
+		$req_path      = isset( $_SERVER['REQUEST_URI'] )
 			? (string) wp_parse_url( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ), PHP_URL_PATH )
 			: '';
-		$is_llms  = ( '1' === (string) get_query_var( 'showinai_llmstxt' ) ) || ( '/llms.txt' === $req_path );
-		if ( ! $is_llms ) {
+		$expected_path = (string) wp_parse_url( home_url( '/llms.txt' ), PHP_URL_PATH );
+		if ( '' === $expected_path ) {
+			$expected_path = '/llms.txt';
+		}
+		if ( $req_path !== $expected_path ) {
 			return;
 		}
 		if ( '0' === (string) get_option( 'showinai_wp_llmstxt_enabled', '1' ) ) {
+			return;
+		}
+		if ( ! self::is_site_public() ) {
+			return;
+		}
+
+		$markdown = self::generate_markdown();
+		if ( '' === $markdown ) {
 			return;
 		}
 
@@ -142,8 +212,10 @@ class ShowInAI_LLMsTxt_Builder {
 		header( 'Content-Type: text/markdown; charset=utf-8' );
 		header( 'X-Robots-Tag: noindex' );
 		header( 'Cache-Control: public, max-age=3600' );
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Plain UTF-8 Markdown document.
-		echo self::generate_markdown();
+		if ( 'HEAD' !== $method ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Plain UTF-8 Markdown document.
+			echo $markdown;
+		}
 		exit;
 	}
 }
