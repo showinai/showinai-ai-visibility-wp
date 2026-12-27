@@ -9,6 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+if ( ! class_exists( 'ShowInAI_IndexNow_Pinger' ) ) {
 class ShowInAI_IndexNow_Pinger {
 
 	const COOLDOWN_SECONDS          = 21600; // 6 hours.
@@ -52,6 +53,12 @@ class ShowInAI_IndexNow_Pinger {
 	}
 
 	public static function maybe_serve_key_file() {
+		$req_path = isset( $_SERVER['REQUEST_URI'] )
+			? (string) wp_parse_url( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ), PHP_URL_PATH )
+			: '';
+		if ( 1 !== preg_match( '/\/[a-f0-9]{32}\.txt$/', $req_path ) ) {
+			return;
+		}
 		if ( '1' !== (string) get_option( 'showinai_wp_indexnow_enabled', '0' ) ) {
 			return;
 		}
@@ -60,9 +67,6 @@ class ShowInAI_IndexNow_Pinger {
 			return;
 		}
 		$key           = self::ensure_key_exists();
-		$req_path      = isset( $_SERVER['REQUEST_URI'] )
-			? (string) wp_parse_url( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ), PHP_URL_PATH )
-			: '';
 		$expected_path = (string) wp_parse_url( home_url( '/' . $key . '.txt' ), PHP_URL_PATH );
 		if ( '' === $expected_path ) {
 			$expected_path = '/' . $key . '.txt';
@@ -111,7 +115,10 @@ class ShowInAI_IndexNow_Pinger {
 		if ( '1' !== (string) get_option( 'showinai_wp_indexnow_enabled', '0' ) ) {
 			return;
 		}
-		if ( ! ShowInAI_LLMsTxt_Builder::is_site_public() ) {
+		$site_public = class_exists( 'ShowInAI_LLMsTxt_Builder' )
+			? ShowInAI_LLMsTxt_Builder::is_site_public()
+			: ( '0' !== (string) get_option( 'blog_public', '1' ) );
+		if ( ! $site_public ) {
 			return;
 		}
 		if ( 'publish' !== $new_status || ! ( $post instanceof WP_Post ) ) {
@@ -123,7 +130,7 @@ class ShowInAI_IndexNow_Pinger {
 		if ( ! empty( $post->post_password ) ) {
 			return;
 		}
-		if ( ShowInAI_LLMsTxt_Builder::is_post_noindex( $post->ID ) ) {
+		if ( class_exists( 'ShowInAI_LLMsTxt_Builder' ) && ShowInAI_LLMsTxt_Builder::is_post_noindex( $post->ID ) ) {
 			return;
 		}
 
@@ -153,7 +160,10 @@ class ShowInAI_IndexNow_Pinger {
 		if ( '1' !== (string) get_option( 'showinai_wp_indexnow_enabled', '0' ) ) {
 			return false;
 		}
-		if ( ! ShowInAI_LLMsTxt_Builder::is_site_public() ) {
+		$site_public = class_exists( 'ShowInAI_LLMsTxt_Builder' )
+			? ShowInAI_LLMsTxt_Builder::is_site_public()
+			: ( '0' !== (string) get_option( 'blog_public', '1' ) );
+		if ( ! $site_public ) {
 			return false;
 		}
 		if ( ! is_string( $url ) || '' === trim( $url ) ) {
@@ -174,23 +184,25 @@ class ShowInAI_IndexNow_Pinger {
 		$key     = self::ensure_key_exists();
 		$key_loc = home_url( '/' . $key . '.txt' );
 
-		$response = wp_remote_post(
-			'https://api.indexnow.org/indexnow',
-			array(
-				'timeout'     => 5,
-				'redirection' => 0,
-				'blocking'    => true,
-				'headers'     => array( 'Content-Type' => 'application/json; charset=utf-8' ),
-				'body'        => wp_json_encode(
-					array(
-						'host'        => $host,
-						'key'         => $key,
-						'keyLocation' => $key_loc,
-						'urlList'     => array( $url ),
-					)
-				),
-			)
+		$post_args = array(
+			'timeout'             => 5,
+			'redirection'         => 0,
+			'blocking'            => true,
+			'sslverify'           => true,
+			'limit_response_size' => 16384,
+			'headers'             => array( 'Content-Type' => 'application/json; charset=utf-8' ),
+			'body'                => wp_json_encode(
+				array(
+					'host'        => $host,
+					'key'         => $key,
+					'keyLocation' => $key_loc,
+					'urlList'     => array( $url ),
+				)
+			),
 		);
+		$response  = function_exists( 'wp_safe_remote_post' )
+			? wp_safe_remote_post( 'https://api.indexnow.org/indexnow', $post_args )
+			: wp_remote_post( 'https://api.indexnow.org/indexnow', $post_args );
 
 		if ( is_wp_error( $response ) ) {
 			return false;
@@ -205,4 +217,5 @@ class ShowInAI_IndexNow_Pinger {
 		self::record_tracked_transient( $transient_key );
 		return true;
 	}
+}
 }

@@ -7,6 +7,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+if ( ! class_exists( 'ShowInAI_LLMsTxt_Builder' ) ) {
 class ShowInAI_LLMsTxt_Builder {
 
 	const CACHE_VERSION = 2;
@@ -133,13 +134,14 @@ class ShowInAI_LLMsTxt_Builder {
 		foreach ( $sections as $heading => $post_type ) {
 			$query = new WP_Query(
 				array(
-					'post_type'      => $post_type,
-					'post_status'    => 'publish',
-					'has_password'   => false,
-					'posts_per_page' => 100,
-					'orderby'        => 'modified',
-					'order'          => 'DESC',
-					'no_found_rows'  => true,
+					'post_type'              => $post_type,
+					'post_status'            => 'publish',
+					'has_password'           => false,
+					'posts_per_page'         => 100,
+					'orderby'                => 'modified',
+					'order'                  => 'DESC',
+					'no_found_rows'          => true,
+					'update_post_term_cache' => false,
 				)
 			);
 
@@ -150,6 +152,8 @@ class ShowInAI_LLMsTxt_Builder {
 						continue;
 					}
 					$title   = wp_strip_all_tags( get_the_title( $post->ID ) );
+					$title   = preg_replace( '/\s+/', ' ', trim( (string) $title ) );
+					$title   = str_replace( array( '[', ']' ), array( '\\[', '\\]' ), (string) $title );
 					$url     = get_permalink( $post->ID );
 					$excerpt = wp_strip_all_tags( has_excerpt( $post->ID ) ? $post->post_excerpt : wp_trim_words( $post->post_content, 24, '...' ) );
 					$excerpt = preg_replace( '/\s+/', ' ', trim( (string) $excerpt ) );
@@ -210,6 +214,7 @@ class ShowInAI_LLMsTxt_Builder {
 
 		status_header( 200 );
 		header( 'Content-Type: text/markdown; charset=utf-8' );
+		header( 'X-Content-Type-Options: nosniff' );
 		header( 'X-Robots-Tag: noindex' );
 		header( 'Cache-Control: public, max-age=3600' );
 		if ( 'HEAD' !== $method ) {
@@ -218,4 +223,5 @@ class ShowInAI_LLMsTxt_Builder {
 		}
 		exit;
 	}
+}
 }

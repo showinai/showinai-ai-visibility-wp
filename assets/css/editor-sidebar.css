@@ -53,7 +53,7 @@
 /* Apple Segmented Control inside Gutenberg Sidebar */
 .showinai-tabs .components-tab-panel__tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   gap: 2px;
   margin: 0 16px 4px;
   padding: 3px;

@@ -8,6 +8,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+if ( ! class_exists( 'ShowInAI_Bot_Verifier' ) ) {
 class ShowInAI_Bot_Verifier {
 
 	const RETENTION_DAYS = 90;
@@ -66,13 +67,20 @@ class ShowInAI_Bot_Verifier {
 			return $ip === $cidr;
 		}
 		list( $subnet, $bits ) = explode( '/', $cidr, 2 );
-		$ip_bin                = @inet_pton( $ip );
-		$subnet_bin            = @inet_pton( $subnet );
+		$bits                  = trim( (string) $bits );
+		if ( '' === $bits || ! ctype_digit( $bits ) ) {
+			return false;
+		}
+		$ip_bin     = @inet_pton( $ip );
+		$subnet_bin = @inet_pton( $subnet );
 		if ( false === $ip_bin || false === $subnet_bin || strlen( $ip_bin ) !== strlen( $subnet_bin ) ) {
 			return false;
 		}
 		$max_bits = strlen( $ip_bin ) * 8;
-		$prefix   = max( 0, min( $max_bits, (int) $bits ) );
+		$prefix   = (int) $bits;
+		if ( $prefix < 0 || $prefix > $max_bits ) {
+			return false;
+		}
 		$bytes    = (int) floor( $prefix / 8 );
 		$rem      = $prefix % 8;
 
@@ -126,7 +134,8 @@ class ShowInAI_Bot_Verifier {
 		// Use REMOTE_ADDR directly; never store visitor IP addresses (zero PII).
 		$ip       = isset( $_SERVER['REMOTE_ADDR'] ) ? trim( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) ) : '';
 		$verified = '' !== $ip && self::is_verified_bot_ip( $bot_name, $ip );
-		$status   = function_exists( 'http_response_code' ) ? (int) http_response_code() : 200;
+		$raw_status = function_exists( 'http_response_code' ) ? http_response_code() : 200;
+		$status     = ( is_int( $raw_status ) && $raw_status > 0 ) ? $raw_status : 200;
 		$is_ok    = ( $status >= 200 && $status < 300 ) ? 1 : 0;
 		$is_err   = ( $status >= 400 ) ? 1 : 0;
 		$v_inc    = $verified ? 1 : 0;
@@ -175,4 +184,5 @@ class ShowInAI_Bot_Verifier {
 		);
 		return is_array( $rows ) ? $rows : array();
 	}
+}
 }

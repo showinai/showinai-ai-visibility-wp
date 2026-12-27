@@ -1,47 +1,40 @@
-(function (wp) {
+/**
+ * Gutenberg Block Editor Sidebar Controller.
+ *
+ * Manages editor state, REST API orchestration (`showinai/v1/*`), and status polling
+ * while delegating rules to `window.ShowInAIStudioRules` and rendering to `window.ShowInAIEditorTabs`.
+ */
+(function (wp, rules, tabsUi) {
+  "use strict";
+
   const { registerPlugin } = wp.plugins;
   const editorPkg = wp.editor && wp.editor.PluginSidebar ? wp.editor : wp.editPost;
   const { PluginSidebar, PluginSidebarMoreMenuItem } = editorPkg;
-  const { createElement: el, Fragment, useEffect, useState } = wp.element;
-  const { Button, CheckboxControl, Notice, PanelBody, SelectControl, Spinner, TabPanel, ToggleControl } = wp.components;
+  const { createElement: el, Fragment, useEffect, useRef, useState } = wp.element;
+  const { Button, PanelBody, TabPanel } = wp.components;
   const { useSelect } = wp.data;
   const apiFetch = wp.apiFetch;
   const cfg = window.showinaiEditor || {};
 
-  const ASSET_OPTIONS = [
-    { label: "Short Video (10s)", value: "video_ai_gen_lite", duration: 10 },
-    { label: "Explainer Video (60s)", value: "video_standard", duration: 60 },
-    { label: "Podcast Audio (3m)", value: "podcast_standard", duration: 180 },
-    { label: "Social Post Pack", value: "social_post", duration: 0 },
-    { label: "Deep GEO Article", value: "article_deep", duration: 0 },
-  ];
-
-  const POPULAR_PLATFORMS = ["LinkedIn", "Medium", "Dev.to", "X", "Reddit", "Facebook", "Bluesky", "Telegram"];
-
-  function BrandMiniIcon() {
-    return el(
-      "svg",
-      { className: "sai-sb-brand-mini", xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 100 100", fill: "none", "aria-hidden": "true" },
-      el("path", { d: "M 34.51 1.00 L 65.49 1.00 C 75.14 1.00 79.96 1.00 85.16 2.64 C 90.83 4.71 95.29 9.17 97.36 14.84 C 99.00 20.04 99.00 24.86 99.00 34.51 L 99.00 65.49 C 99.00 75.14 99.00 79.96 97.36 85.16 C 95.29 90.83 90.83 95.29 85.16 97.36 C 79.96 99.00 75.14 99.00 65.49 99.00 L 34.51 99.00 C 24.86 99.00 20.04 99.00 14.84 97.36 C 9.17 95.29 4.71 90.83 2.64 85.16 C 1.00 79.96 1.00 75.14 1.00 65.49 L 1.00 34.51 C 1.00 24.86 1.00 20.04 2.64 14.84 C 4.71 9.17 9.17 4.71 14.84 2.64 C 20.04 1.00 24.86 1.00 34.51 1.00 Z", fill: "#0A0C10" }),
-      el("path", { fillRule: "evenodd", d: "M 80.0 50.5 A 30.5 30.5 0 1 0 19.0 50.5 A 30.5 30.5 0 1 0 80.0 50.5 Z M 72.5 45.7 A 18.2 18.2 0 1 1 36.1 45.7 A 18.2 18.2 0 1 1 72.5 45.7 Z", fill: "#FFFFFF" })
-    );
+  function safeHttpUrl(raw, fallback) {
+    try {
+      const u = new URL(String(raw || "").trim());
+      if (u.protocol === "https:" || u.protocol === "http:") return u.href;
+    } catch {}
+    return fallback || "";
   }
 
-  function ToolbarGlyphIcon() {
-    return el(
-      "svg",
-      { width: 20, height: 20, viewBox: "0 0 100 100", xmlns: "http://www.w3.org/2000/svg" },
-      el("path", { fillRule: "evenodd", d: "M 80.0 50.5 A 30.5 30.5 0 1 0 19.0 50.5 A 30.5 30.5 0 1 0 80.0 50.5 Z M 72.5 45.7 A 18.2 18.2 0 1 1 36.1 45.7 A 18.2 18.2 0 1 1 72.5 45.7 Z", fill: "currentColor" })
-    );
-  }
-
-  function Tip(props) {
-    return el(
-      "details",
-      { className: "sai-sb-tip" },
-      el("summary", { "aria-label": "Help" }, "?"),
-      el("div", { className: "sai-sb-tip-box" }, props.text)
-    );
+  function resolveCanonicalUrl(post) {
+    if (post.status !== "publish" || !post.link) return "";
+    try {
+      const u = new URL(post.link);
+      if (u.protocol !== "https:" || u.port) return "";
+      if (u.hostname === "localhost" || /^\d+\.\d+\.\d+\.\d+$/.test(u.hostname) || u.hostname.includes(":")) return "";
+      if (u.searchParams.has("p") || u.searchParams.has("preview")) return "";
+      return u.toString();
+    } catch {
+      return "";
+    }
   }
 
   function ShowInAISidebar() {
@@ -51,8 +44,11 @@
         title: ed.getEditedPostAttribute("title") || "",
         content: ed.getEditedPostContent() || "",
         link: ed.getPermalink() || "",
+        status: ed.getEditedPostAttribute("status") || "",
       };
     }, []);
+
+    const enabledList = Array.isArray(cfg.enabledTabs) && cfg.enabledTabs.length ? cfg.enabledTabs : ["score", "share", "create"];
 
     const [summary, setSummary] = useState(null);
     const [auditState, setAuditState] = useState({ loading: false, data: null, error: "" });
@@ -60,104 +56,213 @@
     const [estimate, setEstimate] = useState(null);
     const [genState, setGenState] = useState({ loading: false, data: null, error: "", actionUrl: "" });
     const [channels, setChannels] = useState([]);
+    const [channelsSetupUrl, setChannelsSetupUrl] = useState("");
     const [channelsNeedsStudio, setChannelsNeedsStudio] = useState(false);
     const [selectedChannels, setSelectedChannels] = useState({});
     const [asDraft, setAsDraft] = useState(true);
     const [pubState, setPubState] = useState({ loading: false, data: null, error: "", actionUrl: "" });
-    const [decisions, setDecisions] = useState([]);
+    const [decisionsMeta, setDecisionsMeta] = useState({ count: 0, reviewUrl: "" });
+
+    const mountedRef = useRef(true);
+    const auditBusyRef = useRef(false);
+    const genBusyRef = useRef(false);
+    const pubBusyRef = useRef(false);
 
     useEffect(() => {
-      if (!cfg.connected) return;
-      apiFetch({ path: "/showinai/v1/summary" })
-        .then((res) => setSummary(res?.site_id ? res : res?.data || null))
-        .catch(() => {});
-      apiFetch({ path: "/showinai/v1/channels" })
-        .then((res) => {
-          setChannels(res?.data?.channels || []);
-          setChannelsNeedsStudio(false);
-        })
-        .catch(() => {
-          setChannels([]);
-          setChannelsNeedsStudio(true);
-        });
-      apiFetch({ path: "/showinai/v1/decisions" })
-        .then((res) => setDecisions(res?.data?.decisions || res?.data?.items || []))
-        .catch(() => {});
+      mountedRef.current = true;
+      return () => {
+        mountedRef.current = false;
+      };
     }, []);
 
     useEffect(() => {
       if (!cfg.connected) return;
-      const opt = ASSET_OPTIONS.find((o) => o.value === assetType);
+      const controller = new AbortController();
+      if (enabledList.includes("score")) {
+        apiFetch({ path: "/showinai/v1/summary", signal: controller.signal })
+          .then((res) => {
+            if (mountedRef.current) setSummary(res?.site_id ? res : res?.data || null);
+          })
+          .catch(() => {});
+        apiFetch({ path: "/showinai/v1/decisions", signal: controller.signal })
+          .then((res) => {
+            if (!mountedRef.current) return;
+            const d = res?.data || {};
+            const items = d.decisions || d.items || [];
+            const cnt = typeof d.pending_count === "number" ? d.pending_count : items.length;
+            setDecisionsMeta({ count: cnt, reviewUrl: d.review_url || "" });
+          })
+          .catch(() => {});
+      }
+      if (enabledList.includes("share")) {
+        apiFetch({ path: "/showinai/v1/channels", signal: controller.signal })
+          .then((res) => {
+            if (!mountedRef.current) return;
+            setChannels(res?.data?.channels || []);
+            if (res?.data?.channels_setup_url) setChannelsSetupUrl(res.data.channels_setup_url);
+            setChannelsNeedsStudio(false);
+          })
+          .catch(() => {
+            if (!mountedRef.current || controller.signal.aborted) return;
+            setChannels([]);
+            setChannelsNeedsStudio(true);
+          });
+      }
+      return () => controller.abort();
+    }, []);
+
+    useEffect(() => {
+      if (!cfg.connected || !enabledList.includes("create")) return;
+      const controller = new AbortController();
       const body = { asset_type: assetType };
-      if (opt && opt.duration) body.duration_seconds = opt.duration;
-      apiFetch({ path: "/showinai/v1/content/estimate", method: "POST", data: body })
-        .then((res) => setEstimate(res?.data || null))
-        .catch(() => setEstimate(null));
+      if (rules.ASSET_DURATIONS[assetType]) body.duration_seconds = rules.ASSET_DURATIONS[assetType];
+      apiFetch({ path: "/showinai/v1/content/estimate", method: "POST", data: body, signal: controller.signal })
+        .then((res) => {
+          if (mountedRef.current) setEstimate(res?.data || null);
+        })
+        .catch(() => {
+          if (mountedRef.current && !controller.signal.aborted) setEstimate(null);
+        });
+      return () => controller.abort();
     }, [assetType]);
 
     async function runAudit() {
+      if (auditBusyRef.current) return;
+      auditBusyRef.current = true;
       setAuditState({ loading: true, data: null, error: "" });
       try {
-        const res = await apiFetch({
-          path: "/showinai/v1/audit",
-          method: "POST",
-          data: {},
-        });
-        setAuditState({ loading: false, data: res?.data || res, error: "" });
+        const res = await apiFetch({ path: "/showinai/v1/audit", method: "POST", data: {} });
+        if (!mountedRef.current) return;
+        const d = res?.data || res;
+        const aid = d?.audit_id || d?.task_id;
+        setAuditState({ loading: Boolean(aid), data: d, error: "" });
+        if (!aid) return;
+        const result = await rules.pollStatusLoop(
+          async () => {
+            if (!mountedRef.current) return null;
+            const r = await apiFetch({ path: `/showinai/v1/audit/${encodeURIComponent(aid)}` });
+            return r?.data || r || {};
+          },
+          { maxAttempts: 8, intervalMs: 2500, doneStates: ["completed", "succeeded"] },
+        );
+        if (!mountedRef.current) return;
+        if (result.outcome === "done") {
+          setAuditState({ loading: false, data: result.data, error: "" });
+          apiFetch({ path: "/showinai/v1/summary" })
+            .then((sr) => {
+              if (mountedRef.current) setSummary(sr?.site_id ? sr : sr?.data || null);
+            })
+            .catch(() => {});
+        } else if (result.outcome === "failed") {
+          const msg = result.data?.error_message || result.data?.error || (result.status === "cancelled" ? "Check cancelled" : "Check failed");
+          setAuditState({ loading: false, data: null, error: msg });
+        } else {
+          setAuditState((prev) => ({ ...prev, loading: false }));
+        }
       } catch (err) {
-        setAuditState({ loading: false, data: null, error: err?.error?.message || err?.message || "Check failed" });
+        if (mountedRef.current) {
+          setAuditState({ loading: false, data: null, error: err?.error?.message || err?.message || "Check failed" });
+        }
+      } finally {
+        auditBusyRef.current = false;
       }
     }
 
     async function runGenerate() {
+      if (genBusyRef.current) return;
+      genBusyRef.current = true;
       setGenState({ loading: true, data: null, error: "", actionUrl: "" });
       try {
-        const opt = ASSET_OPTIONS.find((o) => o.value === assetType);
         const payload = {
           asset_type: assetType,
-          topic: post.title || "WordPress Post Adaptation",
-          brief: String(post.content || "").replace(/<[^>]+>/g, " ").slice(0, 1800),
+          topic: rules.normalizeTopic(post.title, "WordPress Post", "WordPress Post Adaptation", 240),
+          brief: String(post.content || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 1800),
         };
-        if (opt && opt.duration) payload.duration_seconds = opt.duration;
+        if (rules.ASSET_DURATIONS[assetType]) payload.duration_seconds = rules.ASSET_DURATIONS[assetType];
         const res = await apiFetch({ path: "/showinai/v1/content/generate", method: "POST", data: payload });
-        setGenState({ loading: false, data: res?.data || res, error: "", actionUrl: "" });
+        if (!mountedRef.current) return;
+        const d = res?.data || res;
+        setGenState({ loading: Boolean(d?.order_id), data: d, error: "", actionUrl: "" });
+        if (!d?.order_id) return;
+        const result = await rules.pollStatusLoop(
+          async () => {
+            if (!mountedRef.current) return null;
+            const r = await apiFetch({ path: `/showinai/v1/content/${encodeURIComponent(d.order_id)}` });
+            return r?.data || r || {};
+          },
+          {
+            maxAttempts: 8,
+            intervalMs: 3000,
+            onTick: (tickData, st) => {
+              if (mountedRef.current && !["failed", "error", "cancelled"].includes(st)) {
+                setGenState((prev) => ({
+                  ...prev,
+                  data: { ...(prev.data || {}), ...tickData },
+                  loading: !["ready", "completed", "succeeded"].includes(st),
+                }));
+              }
+            },
+          },
+        );
+        if (!mountedRef.current) return;
+        if (result.outcome === "failed") {
+          const msg = result.data?.error_message || result.data?.error || (result.status === "cancelled" ? "Creation cancelled" : "Creation failed");
+          setGenState({ loading: false, data: null, error: msg, actionUrl: "" });
+        } else if (result.outcome !== "done") {
+          setGenState((prev) => ({ ...prev, loading: false }));
+        }
       } catch (err) {
-        setGenState({
-          loading: false,
-          data: null,
-          error: err?.error?.message || err?.message || "Generation failed",
-          actionUrl: err?.error?.action_url || "",
-        });
+        if (mountedRef.current) {
+          setGenState({
+            loading: false,
+            data: null,
+            error: err?.error?.message || err?.message || "Generation failed",
+            actionUrl: err?.error?.action_url || "",
+          });
+        }
+      } finally {
+        genBusyRef.current = false;
       }
     }
 
     async function runPublish() {
+      if (pubBusyRef.current) return;
       const picked = Object.keys(selectedChannels).filter((k) => selectedChannels[k]);
       if (!picked.length) {
         setPubState({ loading: false, data: null, error: "Select at least one platform.", actionUrl: "" });
         return;
       }
+      if (!String(post.content || "").trim()) {
+        setPubState({ loading: false, data: null, error: "Post content cannot be empty.", actionUrl: "" });
+        return;
+      }
+      const sendDraft = rules.allSelectedSupportDraft(channels, picked) && asDraft;
+      const canonical = resolveCanonicalUrl(post);
+      pubBusyRef.current = true;
       setPubState({ loading: true, data: null, error: "", actionUrl: "" });
       try {
-        const res = await apiFetch({
-          path: "/showinai/v1/publish",
-          method: "POST",
-          data: {
-            channels: picked,
-            title: post.title,
-            body: post.content,
-            canonical_url: post.link,
-            draft: asDraft,
-          },
-        });
-        setPubState({ loading: false, data: res?.data || res, error: "", actionUrl: "" });
+        const bodyPayload = {
+          channels: picked,
+          title: post.title,
+          body: post.content,
+          draft: sendDraft,
+        };
+        if (canonical) bodyPayload.canonical_url = canonical;
+        const res = await apiFetch({ path: "/showinai/v1/publish", method: "POST", data: bodyPayload });
+        if (mountedRef.current) {
+          setPubState({ loading: false, data: res?.data || res, error: "", actionUrl: "" });
+        }
       } catch (err) {
-        setPubState({
-          loading: false,
-          data: null,
-          error: err?.error?.message || err?.message || "Share failed",
-          actionUrl: err?.error?.action_url || "",
-        });
+        if (mountedRef.current) {
+          setPubState({
+            loading: false,
+            data: null,
+            error: err?.error?.message || err?.message || "Share failed",
+            actionUrl: err?.error?.action_url || "",
+          });
+        }
+      } finally {
+        pubBusyRef.current = false;
       }
     }
 
@@ -166,237 +271,37 @@
         PanelBody,
         { title: "ShowInAI", initialOpen: true },
         el("p", { className: "sai-sb-muted" }, "Connect your ShowInAI account to check AI readiness, create videos from posts, and share to social channels."),
-        el(Button, { variant: "primary", className: "sai-sb-full-btn", href: cfg.settingsUrl }, "Connect ShowInAI")
+        el(Button, { variant: "primary", className: "sai-sb-full-btn", href: cfg.settingsUrl }, "Connect ShowInAI"),
       );
     }
 
     const siteLabel = cfg.siteDomain || cfg.siteId || "Connected";
-    const vis = summary?.visibility || {};
-    const rdy = summary?.readiness || {};
-    const score = typeof rdy.score === "number" ? Math.max(0, Math.min(100, Math.round(rdy.score))) : null;
-    const fmtPct = (v) => (typeof v === "number" ? `${v}%` : "--");
-
-    const allTabs = [
+    const visibleTabs = [
       { name: "score", title: "AI Score" },
       { name: "share", title: "Share" },
       { name: "create", title: "Video & AI" },
-    ];
-    const enabledList = Array.isArray(cfg.enabledTabs) && cfg.enabledTabs.length ? cfg.enabledTabs : ["score", "share", "create"];
-    const visibleTabs = allTabs.filter((t) => enabledList.includes(t.name));
+    ].filter((t) => enabledList.includes(t.name));
+
     const renderTabBody = (tab) => {
-          if (tab.name === "score") {
-            const topIssues = Array.isArray(summary?.top_issues) ? summary.top_issues.slice(0, 3) : [];
-            return el(
-              PanelBody,
-              { initialOpen: true },
-              el(
-                "div",
-                { className: "sai-sb-head-row" },
-                el("span", { className: "sai-sb-label" }, "AI Search Readiness"),
-                el(Tip, { text: "Checks how well AI engines can crawl and cite your site. Running a check uses 0 credits." })
-              ),
-              el(
-                "div",
-                { className: "sai-sb-score-card" },
-                el(
-                  "div",
-                  { className: "sai-sb-score-top" },
-                  el("div", { className: "sai-sb-score-num" }, score !== null ? String(score) : "--", el("span", null, " / 100")),
-                  el("span", { className: "sai-sb-muted", style: { margin: 0 } }, typeof rdy.open_blockers_count === "number" ? `${rdy.open_blockers_count} ${rdy.open_blockers_count === 1 ? "blocker" : "blockers"}` : "")
-                ),
-                el(
-                  "div",
-                  { className: "sai-sb-bar-track" },
-                  el("div", { className: "sai-sb-bar-fill", style: { width: `${score !== null ? score : 0}%` } })
-                ),
-                el(
-                  "div",
-                  { className: "sai-sb-mini-row" },
-                  el("div", { className: "sai-sb-mini" }, el("span", null, "Mentions"), el("strong", null, fmtPct(vis.mention_rate_pct))),
-                  el("div", { className: "sai-sb-mini" }, el("span", null, "Citations"), el("strong", null, fmtPct(vis.citation_rate_pct)))
-                )
-              ),
-              topIssues.length > 0 &&
-                el(
-                  "ul",
-                  { className: "sai-sb-issues" },
-                  topIssues.map((iss, idx) => {
-                    const sev = String(iss.severity || "medium").toLowerCase();
-                    return el(
-                      "li",
-                      { key: idx },
-                      el(
-                        "details",
-                        { className: "sai-sb-issue-item" },
-                        el(
-                          "summary",
-                          null,
-                          el("span", { className: `sai-sb-dot-sev sai-sb-dot-${sev}` }),
-                          el("span", null, iss.title)
-                        ),
-                        iss.fix && el("div", { className: "sai-sb-issue-fix" }, iss.fix)
-                      )
-                    );
-                  })
-                ),
-              el(
-                Button,
-                { variant: "primary", className: "sai-sb-full-btn", onClick: runAudit, disabled: auditState.loading },
-                auditState.loading ? el(Spinner) : "Run AI Check"
-              ),
-              auditState.error && el(Notice, { status: "error", isDismissible: false }, auditState.error),
-              auditState.data &&
-                el(
-                  "div",
-                  { className: "showinai-result-card" },
-                  el("strong", null, "AI check started"),
-                  el("p", null, `Status: ${auditState.data.status || "running"}`)
-                )
-            );
-          }
-
-          if (tab.name === "share") {
-            return el(
-              PanelBody,
-              { initialOpen: true },
-              el(
-                "div",
-                { className: "sai-sb-head-row" },
-                el("span", { className: "sai-sb-label" }, "Share This Post"),
-                el(Tip, { text: "Publish or save drafts of this post across your connected social and publishing channels." })
-              ),
-              channels.length > 0
-                ? el(
-                    Fragment,
-                    null,
-                    channels.map((ch) => {
-                      const plat = ch.channel ? ch.channel.charAt(0).toUpperCase() + ch.channel.slice(1) : "";
-                      const lbl = ch.display_label && ch.display_label.toLowerCase() !== String(ch.channel || "").toLowerCase()
-                        ? `${plat} (${ch.display_label})`
-                        : (ch.display_label || plat);
-                      return el(CheckboxControl, {
-                        key: ch.connection_id || ch.channel,
-                        label: lbl,
-                        checked: Boolean(selectedChannels[ch.channel]),
-                        onChange: (checked) => setSelectedChannels((prev) => ({ ...prev, [ch.channel]: checked })),
-                      });
-                    }),
-                    el(ToggleControl, { label: "Save as draft first", checked: asDraft, onChange: setAsDraft }),
-                    el(
-                      Button,
-                      { variant: "primary", className: "sai-sb-full-btn", onClick: runPublish, disabled: pubState.loading },
-                      pubState.loading ? el(Spinner) : "Share Post"
-                    )
-                  )
-                : el(
-                    "div",
-                    { className: "sai-sb-channel-box" },
-                    el("strong", null, channelsNeedsStudio ? "Publish via ShowInAI Studio" : "Connect your social channels"),
-                    el(
-                      "div",
-                      { className: "sai-sb-platforms" },
-                      POPULAR_PLATFORMS.map((p) => el("span", { key: p, className: "sai-sb-plat-pill" }, p))
-                    ),
-                    el(
-                      Button,
-                      { variant: "primary", className: "sai-sb-full-btn", href: cfg.dashboardUrl, target: "_blank", rel: "noopener noreferrer" },
-                      channelsNeedsStudio ? "Open Publishing Studio →" : "Connect Channels →"
-                    ),
-                    el(
-                      "div",
-                      { className: "sai-sb-oss-foot" },
-                      "Prefer free local publishing? ",
-                      el(
-                        "a",
-                        { href: "https://postzebra.com/", target: "_blank", rel: "noopener noreferrer" },
-                        "PostZebra CLI (MIT) →"
-                      )
-                    )
-                  ),
-              pubState.error &&
-                el(
-                  Notice,
-                  { status: "error", isDismissible: false },
-                  pubState.error,
-                  pubState.actionUrl &&
-                    el("div", { style: { marginTop: 6 } }, el("a", { href: pubState.actionUrl, target: "_blank", rel: "noopener noreferrer" }, "Upgrade Plan →"))
-                ),
-              pubState.data &&
-                el(
-                  "div",
-                  { className: "showinai-result-card" },
-                  el("strong", null, `Shared to ${(pubState.data.results || []).length} channels`),
-                  (pubState.data.results || []).map((r) =>
-                    el("p", { key: r.channel }, `${r.channel}: ${r.ok ? r.status : r.error || "failed"}`)
-                  )
-                )
-            );
-          }
-
-          const credits = estimate?.estimated_credits ?? estimate?.credits ?? null;
-          const remaining = estimate?.paid_credits_remaining ?? estimate?.credits_remaining ?? null;
-          const remainingLabel = estimate && typeof estimate.paid_credits_remaining === "number" ? "paid left" : "left";
-          const upgradeUrl = estimate?.billing_url || cfg.billingUrl || cfg.dashboardUrl;
-          const isPlanLocked = estimate && estimate.capability_allowed === false;
-          const isLowCredits = typeof credits === "number" && typeof remaining === "number" && remaining < credits;
-          const needsUpgrade = Boolean(isPlanLocked || isLowCredits);
-          return el(
-            PanelBody,
-            { initialOpen: true },
-            el(
-              "div",
-              { className: "sai-sb-head-row" },
-              el("span", { className: "sai-sb-label" }, "Repurpose This Post"),
-              el(Tip, { text: "Turn this post into a short AI video, podcast audio, or social pack directly from your draft." })
-            ),
-            el(SelectControl, {
-              label: "Format",
-              value: assetType,
-              options: ASSET_OPTIONS.map((o) => ({ label: o.label, value: o.value })),
-              onChange: setAssetType,
-            }),
-            credits !== null &&
-              el(
-                "div",
-                { className: "showinai-credit-meta" },
-                el("span", null, `${credits} credits`),
-                remaining !== null && el("span", null, `${Number(remaining).toLocaleString()} ${remainingLabel}`)
-              ),
-            needsUpgrade
-              ? el(
-                  "div",
-                  { className: "sai-sb-lock-card" },
-                  el("strong", null, isPlanLocked ? "Pro Plan Required" : "More Credits Needed"),
-                  el("p", null, isPlanLocked ? "Upgrade your ShowInAI plan to generate this format." : `Needs ${credits} credits (${Number(remaining).toLocaleString()} left).`),
-                  el(
-                    Button,
-                    { variant: "primary", className: "sai-sb-full-btn", href: upgradeUrl, target: "_blank", rel: "noopener noreferrer" },
-                    "Upgrade to Unlock →"
-                  )
-                )
-              : el(
-                  Button,
-                  { variant: "primary", className: "sai-sb-full-btn", onClick: runGenerate, disabled: genState.loading },
-                  genState.loading ? el(Spinner) : "Create from This Post"
-                ),
-            genState.error &&
-              el(
-                Notice,
-                { status: "error", isDismissible: false },
-                genState.error,
-                genState.actionUrl &&
-                  el("div", { style: { marginTop: 6 } }, el("a", { href: genState.actionUrl, target: "_blank", rel: "noopener noreferrer" }, "Upgrade Plan →"))
-              ),
-              genState.data &&
-                el(
-                  "div",
-                  { className: "showinai-result-card" },
-                  el("strong", null, "Creation started"),
-                  el("p", null, `Status: ${genState.data.status || "producing"}`),
-                  el("p", null, el("a", { href: cfg.dashboardUrl, target: "_blank", rel: "noopener noreferrer" }, "View in Studio →"))
-                )
-            );
-          };
+      if (tab.name === "score") {
+        return tabsUi.renderScoreTab({ summary, auditState, runAudit });
+      }
+      if (tab.name === "share") {
+        return tabsUi.renderShareTab({
+          cfg,
+          channels,
+          channelsSetupUrl,
+          channelsNeedsStudio,
+          selectedChannels,
+          setSelectedChannels,
+          asDraft,
+          setAsDraft,
+          pubState,
+          runPublish,
+        });
+      }
+      return tabsUi.renderCreateTab({ cfg, assetType, setAssetType, estimate, genState, runGenerate });
+    };
 
     return el(
       Fragment,
@@ -404,32 +309,32 @@
       el(
         "div",
         { className: "sai-sb-status" },
-        el("span", { className: "sai-sb-site" }, el(BrandMiniIcon), siteLabel),
-        el("a", { href: cfg.dashboardUrl, target: "_blank", rel: "noopener noreferrer" }, "Dashboard →")
+        el("span", { className: "sai-sb-site" }, el(tabsUi.BrandMiniIcon), siteLabel),
+        el("a", { href: safeHttpUrl(cfg.dashboardUrl, rules.DEFAULT_DASHBOARD_URL), target: "_blank", rel: "noopener noreferrer" }, "Dashboard →"),
       ),
-      decisions.length > 0 &&
+      decisionsMeta.count > 0 &&
         el(
           "div",
           { className: "showinai-brain-pill" },
-          el("span", null, `${decisions.length} suggestions to review`),
-          el("a", { href: cfg.dashboardUrl, target: "_blank", rel: "noopener noreferrer" }, "Review")
+          el("span", null, `${decisionsMeta.count} suggestions to review`),
+          el("a", { href: safeHttpUrl(decisionsMeta.reviewUrl, safeHttpUrl(cfg.dashboardUrl, rules.DEFAULT_DASHBOARD_URL)), target: "_blank", rel: "noopener noreferrer" }, "Review"),
         ),
       visibleTabs.length === 1
         ? renderTabBody(visibleTabs[0])
-        : el(TabPanel, { className: "showinai-tabs", tabs: visibleTabs }, renderTabBody)
+        : el(TabPanel, { className: "showinai-tabs", tabs: visibleTabs }, renderTabBody),
     );
   }
 
   const sidebarTitle = cfg.sidebarTitle || "ShowInAI";
   registerPlugin("showinai-editor-sidebar", {
-    icon: ToolbarGlyphIcon,
+    icon: tabsUi.ToolbarGlyphIcon,
     render: function () {
       return el(
         Fragment,
         null,
         el(PluginSidebarMoreMenuItem, { target: "showinai-sidebar" }, sidebarTitle),
-        el(PluginSidebar, { name: "showinai-sidebar", title: sidebarTitle }, el(ShowInAISidebar))
+        el(PluginSidebar, { name: "showinai-sidebar", title: sidebarTitle }, el(ShowInAISidebar)),
       );
     },
   });
-})(window.wp);
+})(window.wp, window.ShowInAIStudioRules, window.ShowInAIEditorTabs);
